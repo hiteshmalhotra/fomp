@@ -1,0 +1,164 @@
+# ─── FOMP — Observability Stack ───────────────────────────────────────────────
+# Elasticsearch, Kibana, Filebeat, Prometheus, Grafana, Zipkin
+#
+# Start:  docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
+# Stop:   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml down
+#
+# URLs:
+#   Kibana      http://localhost:5601   (log search)
+#   Grafana     http://localhost:3001   (metrics dashboards — 3000 is used by frontend dev server)
+#   Prometheus  http://localhost:9090   (raw metrics)
+#   Zipkin      http://localhost:9411   (distributed tracing)
+
+name: fomp
+
+services:
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
+    container_name: fomp-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.http.ssl.enabled=false
+      - ES_JAVA_OPTS=${ES_JAVA_OPTS:--Xms512m -Xmx512m}
+      - cluster.name=fomp-logs
+      - node.name=fomp-es-node
+      - bootstrap.memory_lock=true
+      - indices.lifecycle.poll_interval=1m
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health | grep -v '\"status\":\"red\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    networks:
+      - fomp-network
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.0
+    container_name: fomp-kibana
+    restart: unless-stopped
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      KIBANA_SYSTEM_PASSWORD: ${ELASTIC_PASSWORD}
+      SERVER_NAME: fomp-kibana
+      LOGGING_ROOT_LEVEL: warn
+    ports:
+      - "5601:5601"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:5601/api/status | grep -v '\"level\":\"critical\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    networks:
+      - fomp-network
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.13.0
+    container_name: fomp-filebeat
+    restart: unless-stopped
+    user: root
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    volumes:
+      - ./backend/docker/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - ./backend/logs:/var/log/cms:ro
+      - filebeat-data:/usr/share/filebeat/data
+    command: filebeat -e -strict.perms=false
+    networks:
+      - fomp-network
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: fomp-prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./backend/docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fomp-network
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: fomp-grafana
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER:     ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP:     "false"
+      GF_LOG_LEVEL:               warn
+      GF_PATHS_PROVISIONING:      /etc/grafana/provisioning
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./backend/docker/grafana/provisioning:/etc/grafana/provisioning:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - fomp-network
+
+  zipkin:
+    image: openzipkin/zipkin:3.3
+    container_name: fomp-zipkin
+    restart: unless-stopped
+    environment:
+      STORAGE_TYPE: mem
+    ports:
+      - "9411:9411"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9411/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fomp-network
+
+# ─── Volumes ──────────────────────────────────────────────────────────────────
+volumes:
+  elasticsearch-data:
+  filebeat-data:
+  prometheus-data:
+  grafana-data:
+
+# ─── Network ──────────────────────────────────────────────────────────────────
+networks:
+  fomp-network:
+    external: true

@@ -1,0 +1,24 @@
+# ─── FOMP workspace .gitignore ────────────────────────────────────────────────
+
+# Independent git repos — never tracked by the workspace repo
+backend/
+frontend/
+
+# Environment — never commit real credentials
+.env
+.env.local
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# IDE
+.idea/
+*.iml
+*.swp
+
+# Logs
+*.log
+
+# Temp
+*.tmp

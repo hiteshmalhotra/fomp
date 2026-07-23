@@ -1,0 +1,61 @@
+{
+  "folders": [
+    {
+      "name": "fomp (workspace)",
+      "path": "."
+    },
+    {
+      "name": "backend  [fomp-backend]",
+      "path": "backend"
+    },
+    {
+      "name": "frontend  [fomp-frontend]",
+      "path": "frontend"
+    }
+  ],
+  "settings": {
+    "editor.formatOnSave": true,
+    "editor.tabSize": 2,
+    "files.exclude": {
+      "backend/target": true,
+      "backend/**/target": true,
+      "backend/logs": true,
+      "frontend/node_modules": true,
+      "frontend/dist": true,
+      "**/.DS_Store": true
+    },
+    "search.exclude": {
+      "backend/target": true,
+      "backend/**/target": true,
+      "backend/logs": true,
+      "frontend/node_modules": true,
+      "frontend/dist": true
+    },
+    "[java]": {
+      "editor.tabSize": 4,
+      "editor.formatOnSave": false
+    },
+    "[typescript]": {
+      "editor.defaultFormatter": "esbenp.prettier-vscode"
+    },
+    "[typescriptreact]": {
+      "editor.defaultFormatter": "esbenp.prettier-vscode"
+    },
+    "[json]": {
+      "editor.defaultFormatter": "esbenp.prettier-vscode"
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "esbenp.prettier-vscode",
+      "dbaeumer.vscode-eslint",
+      "vscjava.vscode-java-pack",
+      "vmware.vscode-spring-boot",
+      "redhat.vscode-yaml",
+      "mikestead.dotenv",
+      "ms-azuretools.vscode-docker",
+      "humao.rest-client",
+      "GitHub.copilot"
+    ]
+  }
+}
