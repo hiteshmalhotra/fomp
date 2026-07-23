@@ -48,7 +48,7 @@
 | kitchen-service | 8084 | PostgreSQL | kitchendb | Spring Boot 3.3.6 + JPA |
 | canteen-service | 8085 | PostgreSQL | canteendb | Spring Boot 3.3.6 + JPA |
 | audit-service | 8086 | MongoDB | auditdb | Spring Boot 3.3.6 + Mongo |
-| account-service | 8087 | PostgreSQL | accountdb | NOT YET BUILT |
+| account-service | 8087 | PostgreSQL | accountdb | Spring Boot 3.3.6 + JPA |
 
 ### Technology Stack
 
@@ -295,14 +295,48 @@ spring.data.mongodb:
 
 ---
 
-## 9. ACCOUNT-SERVICE (NOT YET BUILT)
+## 9. ACCOUNT-SERVICE (BUILT — port 8087)
 
-### Planned: port 8087, PostgreSQL (accountdb), ROLE_ACCOUNT_MANAGER
-### Entities needed:
-- SupplierBill (linked to PO)
-- BillLineItem
-- PaymentRecord
-- VendorLedger
+### Package Structure
+```
+account-service/src/main/java/org/ctn/account/
+├── controller/
+│   ├── BillController.java       — /api/accounts/bills/**
+│   ├── PaymentController.java    — /api/accounts/payments/**
+│   └── VendorLedgerController.java — /api/accounts/vendor-ledger/**
+├── service/
+│   ├── BillService.java
+│   ├── PaymentService.java
+│   └── VendorLedgerService.java
+├── entity/
+│   ├── SupplierBill.java
+│   ├── BillLineItem.java
+│   ├── PaymentRecord.java
+│   └── VendorLedger.java
+├── enums/
+│   ├── BillStatus.java
+│   ├── PaymentMode.java
+│   ├── PaymentStatus.java
+│   └── VendorLedgerType.java
+├── kafka/
+│   ├── config/KafkaConfig.java
+│   ├── consumer/AccountEventConsumer.java — consumes `po-received`
+│   ├── producer/AccountEventProducer.java — publishes `payment-completed`
+│   └── event/
+│       ├── POReceivedEvent.java
+│       └── PaymentCompletedEvent.java
+└── repository/
+    ├── SupplierBillRepository.java
+    ├── BillLineItemRepository.java
+    ├── PaymentRecordRepository.java
+    └── VendorLedgerRepository.java
+```
+
+### Database: accountdb (V1 migration)
+- `supplier_bills` — linked to PO, PENDING/VERIFIED/APPROVED/PAID/DISPUTED/CANCELLED
+- `bill_line_items` — per-bill line items
+- `payment_records` — payment history
+- `vendor_ledger` — append-only per-supplier ledger
 
 ### Kafka Consumer: `po-received` → auto-create pending bill
 ### Kafka Producer: `payment-completed` → notification + audit
@@ -467,23 +501,26 @@ CORS_ORIGIN_2=http://localhost:5173
 ### Before Staging
 | # | Issue | Service | Risk |
 |---|-------|---------|------|
-| 1 | store/kitchen/canteen ApiResponse still local copies — need to import from common-security | 3 services | Import error when local deleted |
-| 2 | EmailService dead code: `log2 = null` lines | notification-service | Compilation noise |
-| 3 | Kafka Dead Letter Topics not configured | notification, audit | Failed messages lost |
-| 4 | Actuator endpoints fully public | all services | Security recon |
-| 5 | account-service not built | — | Blocking accounts module |
+| 1 | ~~store/kitchen/canteen ApiResponse local copies~~ | ~~3 services~~ | ✅ Fixed — all import from common-security |
+| 2 | ~~EmailService dead code: `log2 = null` lines~~ | ~~notification-service~~ | ✅ Fixed — cleaned up |
+| 3 | ~~Kafka Dead Letter Topics not configured~~ | ~~notification, audit~~ | ✅ Fixed — DLT + DefaultErrorHandler(3 retries, 2s backoff) on all consumers |
+| 4 | Actuator endpoints fully public | all services | Security recon — needs management port segregation in prod |
+| 5 | account-service needs frontend screens | — | Accounts module UI not built |
 
 ### Before Production
 | # | Issue | Risk |
 |---|-------|------|
-| 6 | Login 3 DB calls → reduce to 2 | Performance |
-| 7 | fail-fast: true in prod bootstrap.yml | Silent config failures |
-| 8 | Request size limits not configured | OOM |
+| 6 | ~~Login 3 DB calls → reduce to 2~~ | ✅ Fixed — login is 2 DB calls (authenticate + save lastLoginAt) |
+| 7 | ~~fail-fast: false in prod bootstrap.yml~~ | ✅ Fixed — `fail-fast: ${CONFIG_FAIL_FAST:false}` in all bootstrap.yml; set `CONFIG_FAIL_FAST=true` in prod env |
+| 8 | ~~Request size limits not configured~~ | ✅ Fixed — `spring.servlet.multipart.max-file-size: 10MB` in shared config |
 | 9 | JWT secret length validation at startup | Weak signing |
-| 10 | Structured JSON logging for ELK | Log parsing |
-| 11 | Kafka topics not pre-created | Silent failures |
-| 12 | MongoDB indexes not programmatic | Missing TTL |
-| 13 | baseline-on-migrate: true should be removed after first run | Schema drift |
+| 10 | ~~Structured JSON logging for ELK~~ | ✅ Fixed — `logback-spring.xml` with LogstashEncoder in all 8 services |
+| 11 | Kafka topics not pre-created | Silent failures on first deploy before producers run |
+| 12 | ~~MongoDB indexes not programmatic~~ | ✅ Fixed — `auto-index-creation: true` in audit-service and notification-service config |
+| 13 | ~~baseline-on-migrate: true after first run~~ | ✅ Non-issue — never added; fresh DBs created by init.sql |
+| 14 | JWT 24h expiry, no refresh token rotation | Compromised token valid up to 24h if Redis blacklist unavailable |
+| 15 | Tracing 100% sampling in prod | ✅ Fixed — `${TRACING_PROBABILITY:0.1}` |
+| 16 | api-gateway exposes routing internals via actuator | ✅ Fixed — gateway/routes removed from actuator exposure |
 
 ---
 
