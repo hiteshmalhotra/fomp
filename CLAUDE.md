@@ -25,7 +25,7 @@ fomp/                          ← workspace root (NOT a git repo)
 
 ## Source of Truth
 
-`backend/docs/reference/CMS_Project_Reference_Graph.md` — read this before any backend task.
+`docs/reference/CMS_Project_Reference_Graph.md` — read this before any backend task.
 
 ---
 
