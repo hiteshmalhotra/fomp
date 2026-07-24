@@ -1,5 +1,5 @@
 # CMS App — Complete Project Reference Graph
-## Last Updated: July 2026 (Store module BRD changes — see Section 4, 13, 17)
+## Last Updated: July 2026 (Store module BRD changes — see Section 4, 13, 17; Challan Packed/Unpacked submenus built)
 
 ---
 
@@ -191,16 +191,83 @@ ROLE_USER             — profile only
 
 ## 4. STORE-SERVICE
 
-### Database: storedb (11 tables + 1 price history + 3 production [PLANNED])
+### Database: storedb (11 tables + 1 price history + 3 production)
 ```
 Flyway V1: item_categories, store_locations, items, suppliers, supplier_items,
            stock, purchase_orders, po_line_items, transfer_challans,
            challan_line_items, ledger
 Flyway V2: item_price_history
-Flyway V3 (PLANNED): store_production_bom, store_production_bom_ingredients,
-                     store_production_orders
-Flyway V4 (PLANNED): items.avg_daily_consumption column (days-of-stock calc)
+Flyway V3: store_production_bom, store_production_bom_ingredients,
+           store_production_orders                      [BUILT — was PLANNED]
+Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-stock
+           calc NOT wired into DTOs/services — still PLANNED]
 ```
+
+### Frontend-facing endpoints added (July 2026 — Store UI Phases S1–S4)
+- `GET /api/store/stock/search?locationId=&categoryId=&search=` → `Page<StockResponse>`
+  (STORE-012 Stock View — paginated + filterable; existing List endpoints untouched)
+- `GET /api/store/dashboard/summary?locationId=` → StoreDashboardSummaryResponse
+  (STORE-001 KPI counts: totalStockItems, lowStockCount, pendingPoCount
+   [SENT+PARTIALLY_RECEIVED], pendingChallanCount [SUBMITTED..IN_TRANSIT], totalStockValue)
+- `GET /api/store/ledger?locationId=&itemId=&fromDate=&toDate=&type=&page=&size=`
+  → `Page<LedgerResponse>` (STORE-013 Stock Ledger — paginated + filterable;
+   type=IN|OUT|ALL maps to MovementDirection; existing List endpoints untouched)
+- `GET /api/store/po?status=&supplierId=&fromDate=&toDate=&page=&size=`
+  → `Page<POResponse>` (STORE-006 PO List — filters added to the existing paginated
+   endpoint; default sort createdAt DESC when caller sends none)
+- `GET /api/store/challans?status=&fromLocationId=&toLocationId=&fromDate=&toDate=&page=&size=`
+  → `Page<ChallanResponse>` (STORE-009 Challan List — filters added to existing paginated
+   endpoint; fromLocationId/toLocationId drive Outgoing/Incoming tabs; default sort
+   challanDate DESC when caller sends none)
+- Day Book (STORE-014) uses existing `GET /api/store/ledger/daybook?locationId=&date=`
+- PO create/send/receive/cancel/detail (STORE-007/008) use existing endpoints:
+  POST /api/store/po, PUT /{id}/send, PUT /{id}/receive, PUT /{id}/cancel?reason=, GET /{id}
+- Challan create + full workflow (STORE-010/011) use existing endpoints:
+  POST /api/store/challans, GET /{id}, and PUT /{id}/{submit|approve|pack|dispatch|
+  acknowledge|receive|verify|cancel}
+
+### Store UI screens built (frontend)
+- ✅ STORE-001 Store Dashboard   ✅ STORE-012 Stock View
+- ✅ STORE-013 Stock Ledger      ✅ STORE-014 Day Book
+- ✅ STORE-006 PO List           ✅ STORE-007 Create PO   ✅ STORE-008 PO Detail + GRN
+- ✅ STORE-009 Challan List      ✅ STORE-010 Create Challan   ✅ STORE-011 Challan Detail + Workflow
+- Pending: STORE-002/003/004/005 (masters), STORE-015..018 (production)
+
+### Known frontend-vs-spec deltas (backend DTO wins)
+- Day Book: DayBookLineResponse gives consolidated columns (poReceipt,
+  transferIn, return, transferOut, prodConsumption, prodReceipt, adjustmentIn,
+  adjustmentOut[incl. wastage], closing). The spec's finer department splits
+  (Receipt=PO/Langar/CTN/Other, Transfer=CTN/LGR/Pusa) are NOT in the DTO —
+  frontend renders the consolidated columns as-is.
+- Stock View days-of-stock + Include-Work-in-Store toggle still NOT built
+  (avg_daily_consumption column exists but unwired) — deferred, not in scope.
+- Create PO (STORE-007): supplier_items is a plain join with NO negotiated
+  price and NO per-supplier item GET endpoint. Per spec BR-004 the item dropdown
+  shows ALL active items (GET /api/store/items); unit price is a manual required
+  field (no auto-fill source exists). No supplier-item filtering.
+- PO Detail (STORE-008): backend stores only cumulative receivedQuantity per line
+  + the LATEST bill (billNumber/billDate/billAmount overwritten each GRN). There is
+  NO per-receipt GRN history table, so the "GRN history section" shows current
+  received/pending state per line, not a list of past receipts.
+- Challan transitions (STORE-011): backend uses explicit verb endpoints
+  (PUT /{id}/submit|approve|pack|dispatch|acknowledge|receive|verify), NOT the spec's
+  single PATCH /status. Only the valid next action is shown per status.
+- Challan Detail timeline: no dedicated status-history log exists — the timeline is
+  built from the by/date milestone fields (created/approved/dispatched/received/verified),
+  not every intermediate transition.
+- Challan List Outgoing/Incoming tabs: "managed locations per manager" is not modeled,
+  so the tabs filter by a selected location (Outgoing=fromLocationId, Incoming=toLocationId).
+- Create Challan: source/destination dropdowns both list all active locations
+  (validation enforces they differ); backend re-validates stock availability on dispatch.
+- Create Challan "Save as Draft" only (no combined create+submit) — Submit is one click
+  away on the detail page. VERIFIED is terminal in the manager UI (Close endpoint exists
+  but is not surfaced, matching the spec's button set which ends at Verify).
+
+### API path truth (CMS_Doc06 is stale — code wins)
+- POs:      `/api/store/po`         (doc says /purchase-orders)
+- Challans: `/api/store/challans`   (doc says /transfer-challans)
+- Categories: `/api/store/categories` (doc says /item-categories)
+- Day Book: `GET /api/store/ledger/daybook?locationId=&date=` (doc says /api/store/daybook)
 
 ### Key Entities
 - Item → category, unit, reorder_level, max_stock_level, avg_daily_consumption (PLANNED — 7-day rolling avg, drives days-of-stock)
@@ -428,8 +495,8 @@ CORS_ORIGIN_2=http://localhost:5173
    │             Wastage, Closing) [UPDATED — see CMS_Doc06 STORE-014]
    ├── Ledger
    ├── PO Creation
-   ├── Challan → Received → Packed (PACKING/DISPATCHED/IN_TRANSIT)
-   │                        Unpacked (DRAFT/SUBMITTED/APPROVED)
+   ├── Challan → Packed (PACKING/DISPATCHED/IN_TRANSIT)
+   │             Unpacked (DRAFT/SUBMITTED/APPROVED) [BUILT — packState filter, FE submenus + BE query group]
    └── Store Production [PLANNED — new, separate from Kitchen recipes]
        ├── BOM Master (STORE-015)
        ├── BOM Detail/Create (STORE-016)
