@@ -1,5 +1,5 @@
 # CMS App — Complete Project Reference Graph
-## Last Updated: July 2026 (Store module BRD changes — see Section 4, 13, 17; Challan Packed/Unpacked submenus built)
+## Last Updated: July 2026 (Canteen vertical built — FE screens + CanteenLocationController; Store masters + Store Production UI built; Kitchen vertical complete. See Sections 4, 6, 13)
 
 ---
 
@@ -18,7 +18,7 @@
 │            /api/store/** → STORE-SERVICE                            │
 │            /api/kitchen/** → KITCHEN-SERVICE                        │
 │            /api/canteen/** → CANTEEN-SERVICE                        │
-│            /api/accounts/** → ACCOUNT-SERVICE (planned)             │
+│            /api/accounts/** → ACCOUNT-SERVICE (built, :8087)        │
 │    CORS: gateway-level only (services have CORS disabled)           │
 │    No Spring Security — pure router                                 │
 │    No GatewayConfig.java — routes in application.yml only           │
@@ -183,7 +183,7 @@ ROLE_ADMIN            — access to all modules
 ROLE_STORE_MANAGER    — store operations
 ROLE_KITCHEN_MANAGER  — kitchen operations
 ROLE_CANTEEN_MANAGER  — canteen operations
-ROLE_ACCOUNT_MANAGER  — accounts operations (account-service not built yet)
+ROLE_ACCOUNT_MANAGER  — accounts operations (account-service built, port 8087)
 ROLE_USER             — profile only
 ```
 
@@ -231,7 +231,11 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
 - ✅ STORE-013 Stock Ledger      ✅ STORE-014 Day Book
 - ✅ STORE-006 PO List           ✅ STORE-007 Create PO   ✅ STORE-008 PO Detail + GRN
 - ✅ STORE-009 Challan List      ✅ STORE-010 Create Challan   ✅ STORE-011 Challan Detail + Workflow
-- Pending: STORE-002/003/004/005 (masters), STORE-015..018 (production)
+- ✅ STORE-002 Categories   ✅ STORE-003 Items   ✅ STORE-004 Suppliers   ✅ STORE-005 Locations
+  (masters CRUD under /store/masters/{categories,items,suppliers,locations})
+- ✅ STORE-015/016 BOM Master + Detail   ✅ STORE-017/018 Production Order List + Create
+  (Store Production under /store/production/{boms,orders} — separate from Kitchen recipes)
+- Store vertical FE now complete. Days-of-stock column + Include-Work-in-Store toggle still deferred.
 
 ### Cross-role UI screens built (frontend)
 - ✅ My Profile (/profile) — view account details + edit firstName/lastName
@@ -256,7 +260,15 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
   filter), Kitchen Locations master (admin). KM lands on
   /kitchen/production/orders (no dashboard endpoint). Shared
   KitchenLocationSelect. Store supplier+item read already allowed KM.
-- Pending: Canteen, Audit.
+- ✅ Canteen vertical (CNTN) — complete. Menu (items + ingredients, activate/
+  deactivate, search, by-type), Preparation (orders detail with start/complete/
+  cancel), Stock (raw + semi + finished-goods, available finished), Consumption
+  (record consumption + wastage, by-location/date), Transfers (create/dispatch/
+  receive/cancel), Daily Reports (create/submit + admin approve/reject, detail),
+  Ledger (per item+location, per location, date-range), Canteen Locations master
+  (admin create; CM read). CM lands on /canteen/dashboard (placeholder — no
+  dashboard endpoint). Shared CanteenLocationSelect.
+- Pending: Audit UI only.
 
 ### Kitchen UI deltas (code wins)
 - No kitchen-dashboard endpoint — KM home is /kitchen/production/orders.
@@ -272,6 +284,22 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
 - ledgerType is a plain String on the backend; FE maps known
   KitchenLedgerType values, falls back to raw.
 - Kitchen item `unit` is a free String (not the store UnitType enum).
+
+### Canteen UI deltas (code wins)
+- No canteen-dashboard endpoint — /canteen/dashboard is a DashboardPlaceholder
+  (unlike Kitchen, KM has no landing screen either; CM still lands here).
+- Paginated list: preparation orders only. Everything else (stock, ledger,
+  consumption, transfers list, reports list, by-status/by-location) returns
+  plain arrays; status filters use the by-status endpoints.
+- Verb endpoints use query params: preparation cancel ?reason=, transfer
+  dispatch ?dispatchRemarks= / receive (?remarks=) / cancel ?reason=, daily
+  report reject ?reason=.
+- Daily Report is submit → admin approve/reject (approve/reject are ADMIN-only,
+  not CM). Menu item deactivate is ADMIN-only.
+- Menu items: create plain or create-with-ingredients (two endpoints);
+  MenuItem links a kitchen RecipeItem (IDs only, denormalised names).
+- Stock is split across three endpoints (raw / semi / finished); finished goods
+  also expose an available-only cut for preparation.
 
 ### Accounts UI deltas (code wins)
 - ACCT-001 Accounts Dashboard: NO backend endpoint (GET /api/accounts/dashboard
@@ -291,10 +319,9 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
   backend Role enum + AdminService label map + V3 migration (role_enum type;
   users.role is VARCHAR so cosmetic); frontend UserRole union + all role maps
   (labels/home/badge/tag) + create/edit/filter dropdowns.
-- Account-manager login lands on /accounts/dashboard, RESERVED — it 404s
-  until the Accounts screens are built. Sidebar menu entries for the role are
-  also deferred to that phase.
-- Accounts UI (Bills, Verify, Payments, Vendor Ledger) is now UNBLOCKED.
+- Account-manager login now lands on /accounts/bills (roleRedirect), with the
+  role's sidebar entries active.
+- Accounts UI (Bills, Verify, Payments, Vendor Ledger) is BUILT — vertical complete.
 
 ### Known frontend-vs-spec deltas (backend DTO wins)
 - Profile (/profile): user-service GET/PATCH /api/user/profile return the
@@ -388,6 +415,20 @@ Flyway V1: canteen_locations, canteen_transfer_routes, menu_items,
            wastage_records, daily_reports, daily_report_lines,
            canteen_transfers, canteen_transfer_lines, canteen_ledger
 ```
+
+### Controllers / API base paths (all @PreAuthorize ADMIN/CANTEEN_MANAGER unless noted)
+- CanteenLocationController → `/api/canteen/locations` (POST create = ADMIN only; GET list/{id})
+- MenuController → `/api/canteen/menu/items` (+ /with-ingredients, /{id}/deactivate = ADMIN,
+  /{id}/ingredients, /type/{itemType}, /search)
+- PreparationController → `/api/canteen/preparation/orders` (+ /{id}/start|complete|cancel,
+  /location/{id}, /status/{status}) — orders list is paginated
+- StockController → `/api/canteen/stock/{raw|semi|finished}/location/{id}` (+ finished/available/{id})
+- ConsumptionController → `/api/canteen/consumption` (+ /wastage, /location/{id}[/date/{date}|/date-range])
+- CanteenTransferController → `/api/canteen/transfers` (+ /{id}/dispatch|receive|cancel,
+  /{id}, /canteen/{id})
+- DailyReportController → `/api/canteen/reports` (+ /{id}/submit, /{id}/approve|reject = ADMIN,
+  /{id}, /location/{id}[/date-range], /status/{status} = ADMIN)
+- LedgerController → `/api/canteen/ledger/{item/{itemId}/location/{locationId} | location/{id} | date-range}`
 
 ### Key Entities
 - MenuItem → links to kitchen RecipeItem
@@ -570,18 +611,23 @@ CORS_ORIGIN_2=http://localhost:5173
        ├── BOM Detail/Create (STORE-016)
        ├── Production Order List (STORE-017)
        └── Create Production Order (STORE-018)
-3. Kitchen
-   ├── Kitchen Dashboard
-   └── (screens TBD — images not yet shared)
-4. Canteen
-   ├── Canteen Dashboard
-   ├── Challan → Request Material, Transfer Material
-   └── Ledger
-5. Accounts (NOT YET BUILT)
-   ├── Pending Bills
-   ├── Bill Verification
-   ├── Payment Approval
-   ├── Payment History
+3. Kitchen [BUILT — vertical complete]
+   ├── Kitchen Dashboard (placeholder; KM lands on Production → Orders)
+   ├── Items          ├── Recipes
+   ├── Stock (raw + semi, wastage, initialize)
+   ├── Production → Orders, Batches
+   ├── Transfers      ├── Ledger
+   └── Kitchen Locations (admin)
+4. Canteen [BUILT — vertical complete]
+   ├── Canteen Dashboard (placeholder)
+   ├── Menu           ├── Preparation
+   ├── Stock          ├── Consumption
+   ├── Transfers      ├── Daily Reports
+   ├── Ledger
+   └── Canteen Locations (admin)
+5. Accounts [BUILT — vertical complete; AM lands on /accounts/bills]
+   ├── Bills (Pending Verification + All)
+   ├── Payments (record, approve/reject)
    └── Vendor Ledger
 ```
 
@@ -640,7 +686,7 @@ CORS_ORIGIN_2=http://localhost:5173
 | 2 | ~~EmailService dead code: `log2 = null` lines~~ | ~~notification-service~~ | ✅ Fixed — cleaned up |
 | 3 | ~~Kafka Dead Letter Topics not configured~~ | ~~notification, audit~~ | ✅ Fixed — DLT + DefaultErrorHandler(3 retries, 2s backoff) on all consumers |
 | 4 | Actuator endpoints fully public | all services | Security recon — needs management port segregation in prod |
-| 5 | account-service needs frontend screens | — | Accounts module UI not built |
+| 5 | ~~account-service needs frontend screens~~ | ✅ Built — Accounts vertical (Bills/Payments/Vendor Ledger) complete |
 
 ### Before Production
 | # | Issue | Risk |
@@ -704,13 +750,16 @@ CORS_ORIGIN_2=http://localhost:5173
 
 ```
 src/
-├── api/         — auth.api.ts (Axios client)
-├── hooks/       — useLogin.ts, useRegister.ts
+├── api/         — client.ts + per-domain: auth, admin, health, profile,
+│                  store, kitchen, canteen, accounts
 ├── store/       — auth.store.ts (Zustand)
-├── types/       — auth.types.ts, jwt.ts
-├── utils/       — roleRedirect.ts
-├── routes/      — PrivateRoute, RoleRoute
-└── pages/       — LoginPage, RegisterPage, DashboardPlaceholder
+├── utils/       — roleRedirect.ts (role → landing + label + colour)
+├── router/      — index.tsx (routes), paths.ts, lazyPages.tsx, PrivateRoute, RoleRoute
+├── layouts/     — sidebar/menuConfig.ts (role-gated nav), AppBreadcrumb
+└── pages/       — feature-first; each screen folder owns components/, hooks/,
+                   validation/. Verticals: auth, admin, profile, store,
+                   kitchen, canteen, accounts (all built). Per-page React
+                   Query hooks wrap api/ calls.
 ```
 
 ### Auth Flow
