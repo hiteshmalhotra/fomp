@@ -233,7 +233,75 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
 - ✅ STORE-009 Challan List      ✅ STORE-010 Create Challan   ✅ STORE-011 Challan Detail + Workflow
 - Pending: STORE-002/003/004/005 (masters), STORE-015..018 (production)
 
+### Cross-role UI screens built (frontend)
+- ✅ My Profile (/profile) — view account details + edit firstName/lastName
+  via GET/PATCH /api/user/profile. Available to every authenticated role
+  (not role-gated). Syncs auth store on save so the header name updates.
+- ✅ Admin User Management (/admin/users) — full CRUD table (list/search/
+  filter/paginate, create, view, edit-role, status toggle, delete) over the
+  7 /api/admin/** endpoints. Extracted out of the Admin Dashboard, which is
+  now KPI cards + system health + a "Manage users →" link.
+- ✅ Admin Roles & Permissions (/admin/roles) — role-only variant of the
+  user list; single action = change role (reuses EditRoleDrawer +
+  PATCH /api/admin/users/{id}/role). No create/delete/status here.
+- ✅ Accounts vertical (ACCT-002..005) — Bills (list Pending/All, detail with
+  verify/approve/dispute/cancel, create-bill drawer), Payments (record from
+  bill, list, approve/reject), Vendor Ledger (per-supplier entries + balance).
+  AM lands on /accounts/bills (no dashboard screen). /accounts/bills/:id is the
+  bill detail. Store supplier+item read granted to ACCOUNT_MANAGER (Phase 0).
+- ✅ Kitchen vertical (KTCHN) — complete. Kitchen Items + Recipes masters,
+  Stock (raw+semi, wastage, initialize), Production (orders detail with
+  start/complete/cancel + batches with distributions/dispatch/receive),
+  Transfers (create/dispatch/receive/cancel), Ledger (per-location, item
+  filter), Kitchen Locations master (admin). KM lands on
+  /kitchen/production/orders (no dashboard endpoint). Shared
+  KitchenLocationSelect. Store supplier+item read already allowed KM.
+- Pending: Canteen, Audit.
+
+### Kitchen UI deltas (code wins)
+- No kitchen-dashboard endpoint — KM home is /kitchen/production/orders.
+- Paginated lists: production orders, batches, transfers. Everything else
+  (stock, ledger, by-status, by-location) returns plain arrays. Status
+  filters use the by-status list endpoints; "ALL" uses the paginated one.
+- Verb endpoints use query params: order cancel ?reason=, batch
+  cancel/receive (?toKitchenId=&receivedQty=&remarks=), transfer
+  dispatch ?dispatchRemarks= / cancel ?reason=, recipe adjust-ingredient
+  (?ingredientItemId=&newQuantity=&reason=).
+- Kitchen items are a separate master (RecipeItem), distinct from store
+  items; RAW_MATERIAL items may link a store item (optional).
+- ledgerType is a plain String on the backend; FE maps known
+  KitchenLedgerType values, falls back to raw.
+- Kitchen item `unit` is a free String (not the store UnitType enum).
+
+### Accounts UI deltas (code wins)
+- ACCT-001 Accounts Dashboard: NO backend endpoint (GET /api/accounts/dashboard
+  does not exist) — skipped; AM home is /accounts/bills.
+- Bills list has no server status filter (getAllBills(Pageable) only) — UI
+  offers two cuts: Pending Verification (GET /bills/pending) + All Bills
+  (GET /bills paginated). No arbitrary status filtering.
+- dispute/cancel (bills) and reject (payments) take ?reason= as a QUERY param,
+  not a body — shared ReasonModal supplies it.
+- Manual bill line items denormalise itemName/itemCode/unitName from the picked
+  store item (no cross-service relation); unitName = the item's UnitType value.
+- Record Payment amount is capped client-side at the bill's outstanding balance.
+
+### ROLE_ACCOUNT_MANAGER blocker — RESOLVED (2026-07-25)
+- account-service controllers already gated on hasAnyRole('ADMIN',
+  'ACCOUNT_MANAGER') but the role was unassignable. Added it to:
+  backend Role enum + AdminService label map + V3 migration (role_enum type;
+  users.role is VARCHAR so cosmetic); frontend UserRole union + all role maps
+  (labels/home/badge/tag) + create/edit/filter dropdowns.
+- Account-manager login lands on /accounts/dashboard, RESERVED — it 404s
+  until the Accounts screens are built. Sidebar menu entries for the role are
+  also deferred to that phase.
+- Accounts UI (Bills, Verify, Payments, Vendor Ledger) is now UNBLOCKED.
+
 ### Known frontend-vs-spec deltas (backend DTO wins)
+- Profile (/profile): user-service GET/PATCH /api/user/profile return the
+  UserResponse DTO RAW (ResponseEntity.ok(dto)), NOT wrapped in ApiResponse —
+  unlike /api/admin/**. profile.api unwraps with .data, not .data.data.
+  PATCH accepts only {firstName,lastName}; email/role/password are ignored
+  server-side (admin-only elsewhere).
 - Day Book: DayBookLineResponse gives consolidated columns (poReceipt,
   transferIn, return, transferOut, prodConsumption, prodReceipt, adjustmentIn,
   adjustmentOut[incl. wastage], closing). The spec's finer department splits
