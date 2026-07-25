@@ -58,11 +58,30 @@ backend developers, and data architects.
 
 **1.3 General Design Principles**
 
-- All PostgreSQL tables use UUID (gen_random_uuid()) as primary key ---
-  no auto-increment integers.
+> **Implementation note (supersedes per-table notation below).** The
+> per-table column listings in this document were authored against an
+> early UUID-based design and were never fully revised. The **implemented
+> schema** (Flyway migrations `V1..Vn` per service) uses the following
+> conventions, which are authoritative wherever they differ from an
+> individual table:
+> - **Primary keys are `BIGSERIAL` (BIGINT identity)** — not UUID. There
+>   is no `gen_random_uuid()` anywhere in the codebase. Every `id` column
+>   shown below as `UUID`/`gen_random_uuid()` is in reality
+>   `BIGSERIAL PRIMARY KEY`.
+> - **Foreign keys are `BIGINT`** referencing the parent `id` (shown
+>   below as `UUID FK→…`).
+> - `created_at` / `updated_at` are `TIMESTAMP`, populated by JPA
+>   lifecycle callbacks (`@PrePersist` / `@PreUpdate`), not DB defaults.
+> - Only the challan tables (§3.11–3.12) have been fully re-synced to the
+>   real schema; treat the rest as ER/relationship references, with types
+>   per this note.
 
-- All tables include created_at (TIMESTAMPTZ DEFAULT NOW()) and
-  updated_at (TIMESTAMPTZ DEFAULT NOW()).
+- All PostgreSQL tables use `BIGSERIAL` (BIGINT identity) as primary key
+  --- no UUID / `gen_random_uuid()`. (Earlier drafts specified UUID; the
+  implementation uses auto-increment BIGINT.)
+
+- All tables include created_at (TIMESTAMP) and updated_at (TIMESTAMP),
+  set by the application on persist/update.
 
 - Soft delete is used instead of hard delete: is_deleted BOOLEAN or
   is_enabled BOOLEAN flags.
@@ -702,66 +721,74 @@ triggered by goods receipt events.
 **3.11 Table: transfer_challans**
 
 Purpose: Header record for stock transfer documents between locations.
+Locations are any-to-any (central store CS and canteens CTN1/CTN2/CTN3),
+so a Canteen Manager originates a request by creating a DRAFT challan
+(from = CS, to = CTNx). Source: `V1__init_store_service.sql`,
+`TransferChallan.java`.
 
-  -------------------- ------------- ----------- ------------------------ ------------------- ---------------------------------------------------------------------------------
-    **Column Name**    **Data Type**  **Null?**          **Key**              **Default**                                      **Description**
+| Column Name | Data Type | Null? | Key | Default | Description |
+|---|---|---|---|---|---|
+| id | BIGSERIAL | NOT NULL | PK | identity | Primary key |
+| challan_number | VARCHAR(255) | NOT NULL | UQ | | Auto-generated: `CHN-YYYY-NNNN` |
+| from_location_id | BIGINT | NOT NULL | FK→store_locations | | Origin location. Stock deducted on DISPATCHED. |
+| to_location_id | BIGINT | NOT NULL | FK→store_locations | | Destination location. Stock credited on VERIFIED. |
+| from_location_name / to_location_name | VARCHAR(255) | NOT NULL | | | Denormalized location names |
+| from_location_code / to_location_code | VARCHAR(255) | NOT NULL | | | Denormalized location codes |
+| status | VARCHAR(50) | NOT NULL | | DRAFT | DRAFT\|SUBMITTED\|APPROVED\|PACKING\|DISPATCHED\|IN_TRANSIT\|RECEIVED\|VERIFIED\|CLOSED\|DISPUTED\|CANCELLED |
+| challan_date | DATE | NOT NULL | | | Challan creation date |
+| expected_delivery_date | DATE | NULL | | | |
+| request_remarks | VARCHAR(255) | NULL | | | Reason for transfer request |
+| request_date | DATE | NULL | | | When request raised |
+| requested_by | VARCHAR(255) | NULL | | | Who raised the request (denormalized) |
+| packed_date / dispatched_date / received_date / verified_date / closed_date | DATE | NULL | | | Status-transition timestamps |
+| total_value | DOUBLE PRECISION | NULL | | 0.0 | Sum of line_value (internal valuation) |
+| packing_remarks | VARCHAR(255) | NULL | | | |
+| number_of_packages | INTEGER | NULL | | | Boxes/bags packed |
+| vehicle_number / driver_name / dispatch_remarks | VARCHAR(255) | NULL | | | Transit details |
+| receipt_remarks / verification_remarks | VARCHAR(255) | NULL | | | Receiver notes |
+| has_shortage | BOOLEAN | NULL | | FALSE | True if any line received < dispatched |
+| shortage_remarks | VARCHAR(255) | NULL | | | |
+| shortage_resolved | BOOLEAN | NULL | | FALSE | |
+| shortage_resolution | VARCHAR(255) | NULL | | | |
+| dispute_reason / dispute_resolved_by | VARCHAR(255) | NULL | | | Dispute handling |
+| cancellation_reason | VARCHAR(255) | NULL | | | |
+| created_by | VARCHAR(255) | NOT NULL | | | Who created (denormalized cross-DB ref) |
+| approved_by / packed_by / dispatched_by / received_by / verified_by | VARCHAR(255) | NULL | | | Actor per transition (denormalized) |
+| created_at | TIMESTAMP | NULL | | now() | |
+| updated_at | TIMESTAMP | NULL | | now() | |
 
-           id              UUID       NOT NULL            **PK**           gen_random_uuid()                                     Primary key
-
-     challan_number     VARCHAR(30)   NOT NULL            **UQ**                                                        Auto-generated: CH-YYYY-NNNNN
-
-   source_location_id      UUID       NOT NULL    **FK→store_locations**                                       Origin location. Stock deducted on DISPATCHED.
-
-    dest_location_id       UUID       NOT NULL    **FK→store_locations**                                      Destination location. Stock credited on RECEIVED.
-
-         status         VARCHAR(30)   NOT NULL                                   DRAFT         DRAFT\|SUBMITTED\|APPROVED\|PACKING\|DISPATCHED\|IN_TRANSIT\|RECEIVED\|VERIFIED
-
-         notes             TEXT         NULL                                                                                   Free-text notes
-
-       created_by          UUID       NOT NULL                                                           User ID who created the challan (denormalized cross-DB ref)
-
-      approved_by          UUID         NULL                                                                         User ID who approved (denormalized)
-
-     dispatched_at      TIMESTAMPTZ     NULL                                                                      Timestamp of DISPATCHED status transition
-
-      received_at       TIMESTAMPTZ     NULL                                                                       Timestamp of RECEIVED status transition
-
-       created_at       TIMESTAMPTZ   NOT NULL                                   NOW()        
-
-       updated_at       TIMESTAMPTZ   NOT NULL                                   NOW()        
-  -------------------- ------------- ----------- ------------------------ ------------------- ---------------------------------------------------------------------------------
-
-Constraints: CHECK(source_location_id \<\> dest_location_id).
+Constraints: application-enforced `from_location_id <> to_location_id`
+(checked in `ChallanService.createChallan`).
 
 **3.12 Table: challan_line_items**
 
-Purpose: Individual items in a transfer challan.
+Purpose: Individual items in a transfer challan. Carries the quantity at
+each lifecycle stage — requested → approved → packed → dispatched →
+received. The approver may lower `approved_quantity` below
+`requested_quantity` (never above); `packed_quantity` is likewise capped
+to `approved_quantity`. Source: `V1__init_store_service.sql`,
+`ChallanLineItem.java`.
 
-  --------------------- --------------- ----------- -------------------------- ------------------- -----------------------
-     **Column Name**     **Data Type**   **Null?**           **Key**               **Default**         **Description**
+| Column Name | Data Type | Null? | Key | Default | Description |
+|---|---|---|---|---|---|
+| id | BIGSERIAL | NOT NULL | PK | identity | Primary key |
+| transfer_challan_id | BIGINT | NOT NULL | FK→transfer_challans | | Parent challan. ON DELETE CASCADE. |
+| item_id | BIGINT | NOT NULL | FK→items | | The transferred item |
+| item_name / item_code / unit_name | VARCHAR(255) | NOT NULL | | | Denormalized item fields |
+| requested_quantity | DOUBLE PRECISION | NULL | | | Quantity the requester asked for |
+| approved_quantity | DOUBLE PRECISION | NOT NULL | | | Quantity approved to send. ≤ requested_quantity and ≤ available stock. Set on approve(). |
+| packed_quantity | DOUBLE PRECISION | NULL | | | Quantity physically packed. ≤ approved_quantity. Set on pack(). |
+| dispatched_quantity | DOUBLE PRECISION | NULL | | | Final quantity sent (packed_quantity, else approved_quantity). Stock deducted on this. |
+| received_quantity | DOUBLE PRECISION | NULL | | 0.0 | Quantity received at destination. ≤ dispatched_quantity. |
+| shortage_quantity | DOUBLE PRECISION | NULL | | 0.0 | dispatched_quantity − received_quantity. 0 if none. |
+| shortage_reason | VARCHAR(255) | NULL | | | e.g. damaged in transit |
+| average_price | DOUBLE PRECISION | NULL | | | Avg price at dispatch (internal valuation) |
+| line_value | DOUBLE PRECISION | NULL | | | dispatched_quantity × average_price |
+| packing_remarks / dispatch_remarks / receipt_remarks | VARCHAR(255) | NULL | | | Per-stage notes |
+| created_at / updated_at | TIMESTAMP | NULL | | now() | |
 
-           id                UUID        NOT NULL             **PK**            gen_random_uuid()        Primary key
-
-   transfer_challan_id       UUID        NOT NULL    **FK→transfer_challans**                        Parent challan. ON
-                                                                                                       DELETE CASCADE.
-
-         item_id             UUID        NOT NULL          **FK→items**                             The transferred item
-
-   requested_quantity    NUMERIC(12,3)   NOT NULL                                                  Quantity requested for
-                                                                                                          transfer
-
-   dispatched_quantity   NUMERIC(12,3)   NOT NULL                                     0.000            Actual quantity
-                                                                                                   dispatched (may differ
-                                                                                                      if packing finds
-                                                                                                          shortage)
-
-    received_quantity    NUMERIC(12,3)   NOT NULL                                     0.000            Actual quantity
-                                                                                                   received at destination
-
-    shortage_quantity    NUMERIC(12,3)   NOT NULL                                     0.000         dispatched_quantity -
-                                                                                                   received_quantity. 0 if
-                                                                                                        no shortage.
-  --------------------- --------------- ----------- -------------------------- ------------------- -----------------------
+Constraints: UNIQUE(transfer_challan_id, item_id) — one line per item per
+challan.
 
 **3.13 Table: ledger**
 

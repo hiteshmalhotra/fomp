@@ -771,51 +771,41 @@ Body**
                  notes                   String       **No**          GRN remarks. Max 500 chars.
   ------------------------------------ ---------- -------------- -------------------------------------
 
-**3.8 Transfer Challan APIs --- /api/v1/store/challans**
+**3.8 Transfer Challan APIs --- /api/store/challans**
 
-  ------------ -------------------------------------- ---------- -------------------- -------------------------
-   **Method**                 **Path**                 **Auth**       **Roles**            **Description**
+Note: base path is `/api/store/challans` (no `/v1`). Lifecycle
+transitions use `PUT`, not `PATCH`. Full lifecycle:
+DRAFT → SUBMITTED → APPROVED → PACKING → DISPATCHED → (IN_TRANSIT) →
+RECEIVED → VERIFIED → CLOSED, plus DISPUTED and CANCELLED.
 
-    **GET**            /api/v1/store/challans            JWT         ROLE_ADMIN,         List challans with
-                                                                  ROLE_STORE_MANAGER     pagination. Filter:
-                                                                                              ?status=,
-                                                                                         ?sourceLocationId=,
-                                                                                          ?destLocationId=
+| Method | Path | Auth | Roles | Description |
+|---|---|---|---|---|
+| GET | /api/store/challans | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | List challans, paginated. Filters: ?status=, ?packState=, ?fromLocationId=, ?toLocationId=, ?fromDate=, ?toDate= |
+| POST | /api/store/challans | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | Create new challan in DRAFT. Body carries line items with requestedQuantity. Auto-generates CHN-YYYY-NNNN. (Canteen/Kitchen Manager originates a material request here.) |
+| GET | /api/store/challans/{id} | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | Get full challan with line items |
+| PUT | /api/store/challans/{id}/submit | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | DRAFT → SUBMITTED. Awaiting approval. |
+| PUT | /api/store/challans/{id}/approve | JWT | ADMIN, STORE_MANAGER | SUBMITTED → APPROVED. Body sets per-line approvedQuantity (see below). Validated ≤ requested and ≤ available stock. |
+| PUT | /api/store/challans/{id}/pack | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | APPROVED → PACKING. Body sets per-line packedQuantity (≤ approved), packingRemarks, numberOfPackages. |
+| PUT | /api/store/challans/{id}/dispatch | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | PACKING → DISPATCHED. Deducts stock from source (packed else approved qty). Publishes 'challan-dispatched'. |
+| PUT | /api/store/challans/{id}/acknowledge | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | DISPATCHED → IN_TRANSIT. |
+| PUT | /api/store/challans/{id}/receive | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | DISPATCHED/IN_TRANSIT → RECEIVED. Body sets per-line receivedQuantity (≤ dispatched); computes shortage. |
+| PUT | /api/store/challans/{id}/verify | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | RECEIVED → VERIFIED. Credits stock at destination. Publishes 'challan-received'. |
+| PUT | /api/store/challans/{id}/close | JWT | ADMIN, STORE_MANAGER | VERIFIED → CLOSED. |
+| PUT | /api/store/challans/{id}/dispute | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | RECEIVED/VERIFIED → DISPUTED. ?reason= param. |
+| PUT | /api/store/challans/{id}/cancel | JWT | ADMIN, STORE_MANAGER, KITCHEN_MANAGER, CANTEEN_MANAGER | Cancel. Only DRAFT/SUBMITTED/APPROVED. ?reason= param. |
 
-    **POST**           /api/v1/store/challans            JWT      ROLE_STORE_MANAGER    Create new challan in
-                                                                                            DRAFT status.
-                                                                                       Auto-generates challan
-                                                                                               number.
+Approve request body (`List<ChallanApprovalItem>`) — models partial
+fulfilment like PO receive; approver adjusts quantities DOWN only:
 
-    **GET**         /api/v1/store/challans/{id}          JWT         ROLE_ADMIN,      Get full challan with all
-                                                                  ROLE_STORE_MANAGER    line items and status
-                                                                                              history.
+```json
+[
+  { "lineItemId": 101, "approvedQuantity": 8.0, "remarks": "stock limited" }
+]
+```
 
-    **PUT**         /api/v1/store/challans/{id}          JWT      ROLE_STORE_MANAGER  Update challan header or
-                                                                                           lines. Only in
-                                                                                       DRAFT/SUBMITTED status.
-
-   **PATCH**     /api/v1/store/challans/{id}/submit      JWT      ROLE_STORE_MANAGER     DRAFT → SUBMITTED.
-                                                                                       Challan is now awaiting
-                                                                                              approval.
-
-   **PATCH**    /api/v1/store/challans/{id}/approve      JWT         ROLE_ADMIN,        SUBMITTED → APPROVED.
-                                                                  ROLE_STORE_MANAGER     Signals OK to pack.
-
-   **PATCH**    /api/v1/store/challans/{id}/dispatch     JWT      ROLE_STORE_MANAGER   APPROVED → DISPATCHED.
-                                                                                         Deducts stock from
-                                                                                          source. Publishes
-                                                                                       \'challan-dispatched\'.
-
-   **PATCH**    /api/v1/store/challans/{id}/receive      JWT      ROLE_STORE_MANAGER   DISPATCHED → RECEIVED.
-                                                                                          Credits stock at
-                                                                                       destination. Publishes
-                                                                                        \'challan-received\'.
-
-   **PATCH**     /api/v1/store/challans/{id}/cancel      JWT         ROLE_ADMIN,        Cancel challan. Only
-                                                                  ROLE_STORE_MANAGER  DRAFT or SUBMITTED can be
-                                                                                             cancelled.
-  ------------ -------------------------------------- ---------- -------------------- -------------------------
+Validation: `approvedQuantity` must be > 0, ≤ that line's
+`requestedQuantity`, and ≤ available stock at the source location;
+otherwise 400.
 
 **3.9 Store Production APIs --- /api/v1/store/production**
 

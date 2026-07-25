@@ -925,46 +925,52 @@ system.
 **5.2 Transfer Challan State Machine**
 
 +-----------------------------------------------------------------+
-| create() ──► DRAFT ──► SUBMITTED ──► APPROVED ──► PACKING       |
+| create() ─► DRAFT ─► SUBMITTED ─► APPROVED ─► PACKING ─► ...    |
+|              │          │           │           │               |
+|           cancel()   cancel()    cancel()    dispatch()         |
+|              ▼          ▼           ▼        (deduct stock)      |
+|          CANCELLED  CANCELLED   CANCELLED    DISPATCHED          |
+|                                                  │              |
+|                                            acknowledge()         |
+|                                                  ▼              |
+|                                             IN_TRANSIT           |
+|                                                  │              |
+|                                              receive()          |
+|                                            (record recv qty)     |
+|                                                  ▼              |
+|                                              RECEIVED ─► DISPUTED |
+|                                                  │              |
+|                                              verify()           |
+|                                          (credits stock at dest) |
+|                                                  ▼              |
+|                                              VERIFIED ─► DISPUTED |
+|                                                  │              |
+|                                               close()           |
+|                                                  ▼              |
+|                                               CLOSED            |
 |                                                                 |
-| │ │ │                                                           |
-|                                                                 |
-| cancel() cancel() │ dispatch()                                  |
-|                                                                 |
-| │ │ │ (deducts stock from source)                               |
-|                                                                 |
-| ▼ ▼ ▼                                                           |
-|                                                                 |
-| CANCELLED CANCELLED DISPATCHED                                  |
-|                                                                 |
-| │                                                               |
-|                                                                 |
-| receive()                                                       |
-|                                                                 |
-| (credits stock at dest)                                         |
-|                                                                 |
-| │                                                               |
-|                                                                 |
-| ▼                                                               |
-|                                                                 |
-| RECEIVED                                                        |
-|                                                                 |
-| │                                                               |
-|                                                                 |
-| verify()                                                        |
-|                                                                 |
-| │                                                               |
-|                                                                 |
-| ▼                                                               |
-|                                                                 |
-| VERIFIED                                                        |
+| Quantity per line item flows through the transitions:           |
+|   create()  → requested_quantity  (requester asks)              |
+|   approve(approvals[]) → approved_quantity                       |
+|                 (per-line; must be ≤ requested and ≤ stock;      |
+|                  approver adjusts DOWN only — never above)       |
+|   pack(packItems[])    → packed_quantity   (≤ approved)          |
+|   dispatch()           → dispatched_quantity (packed else appr.) |
+|   receive(receipts[])  → received_quantity  (≤ dispatched)       |
 |                                                                 |
 | Kafka events:                                                   |
-|                                                                 |
-| dispatch() → challan-dispatched → notification-svc + audit-svc  |
-|                                                                 |
-| receive() → challan-received → notification-svc + audit-svc     |
+|   dispatch() → challan-dispatched → notification-svc + audit-svc |
+|   verify()   → challan-received   → notification-svc + audit-svc |
 +-----------------------------------------------------------------+
+
+Notes:
+- Transitions are `PUT /api/store/challans/{id}/{action}`.
+- `approve()` is NOT a bare status flip: it accepts a
+  `List<ChallanApprovalItem>` body and sets per-line
+  `approved_quantity`, enforcing `approved ≤ requested` and
+  `approved ≤ available stock`. Roles: ADMIN, STORE_MANAGER.
+- `cancel()` allowed from DRAFT, SUBMITTED, or APPROVED.
+- `dispute()` allowed from RECEIVED or VERIFIED.
 
 **5.3 Production Order State Machine**
 
