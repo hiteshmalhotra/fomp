@@ -382,6 +382,20 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
 - `challan-received` → notification-service
 - `store-production-completed` (PLANNED) → notification-service, audit-service
 - `store-production-transferred` (PLANNED) → notification-service, audit-service
+- `material-request-approved` → notification-service, audit-service  [Material Request — Gap 5]
+- `material-request-dispatched` → notification-service, audit-service
+- `material-request-rejected` → notification-service, audit-service
+- Consumes `material-request-submitted` (from canteen-service) → seeds inbound queue
+
+### Material Request inbox (STORE — Gap 5, BUILT)
+- MaterialRequestController → `/api/store/material-requests` (ADMIN/STORE_MANAGER):
+  list (paginated, filter status/storeLocationCode), get, approve, reject, pack, dispatch
+- Store-side copy seeded from `material-request-submitted` (event-carried, no cross-service FK)
+- approve → generates a linked TransferChallan in APPROVED state via
+  `ChallanService.createApprovedChallan` (Central Store → CANTEEN store_location);
+  pack + dispatch delegate to ChallanService (dispatch deducts source stock +
+  ledger OUT + emits `challan-dispatched`). MaterialRequest.challanId links them.
+- Flyway V5: material_requests, material_request_lines
 
 ---
 
@@ -423,12 +437,31 @@ Flyway V1: canteen_locations, canteen_transfer_routes, menu_items,
 - PreparationController → `/api/canteen/preparation/orders` (+ /{id}/start|complete|cancel,
   /location/{id}, /status/{status}) — orders list is paginated
 - StockController → `/api/canteen/stock/{raw|semi|finished}/location/{id}` (+ finished/available/{id})
+  - Expired finished goods (Gap 3, BUILT): `/finished/expired`, `/finished/expiring-soon?withinHours=2`
+    (mirrors kitchen /semi/expired, /semi/expiring-soon). `FinishedGoodsStockResponse.expiringSoon` added.
 - ConsumptionController → `/api/canteen/consumption` (+ /wastage, /location/{id}[/date/{date}|/date-range])
+  - Wastage register READ (Gap 2, BUILT): `/wastage/location/{id}` (paginated),
+    `/wastage/location/{id}/date/{date}`, `/wastage/total?itemId=&locationId=&from=&to=`
+
+### Canteen Kafka (BUILT)
+- Publishes `material-request-submitted` (Gap 1) and `finished-goods-expired` (Gap 3).
+- `FinishedGoodsExpiryService` (@Scheduled hourly, store cron pattern) detects expired finished
+  goods still in stock → publishes `finished-goods-expired` → notification-service email
+  (FR-044 auto-flagging). Non-destructive; isAvailable() already excludes expired from serving.
+- Consumes store material-request-approved/dispatched/rejected (Gap 1).
 - CanteenTransferController → `/api/canteen/transfers` (+ /{id}/dispatch|receive|cancel,
   /{id}, /canteen/{id})
 - DailyReportController → `/api/canteen/reports` (+ /{id}/submit, /{id}/approve|reject = ADMIN,
   /{id}, /location/{id}[/date-range], /status/{status} = ADMIN)
 - LedgerController → `/api/canteen/ledger/{item/{itemId}/location/{locationId} | location/{id} | date-range}`
+- MaterialRequestController → `/api/canteen/material-requests` (ADMIN/CANTEEN_MANAGER):
+  create, list (paginated), get, submit, cancel, verify-on-receipt  [Gap 1, BUILT]
+  - Demand system-of-record. Lines reference store items (denormalised, no MenuItem FK).
+  - First real Kafka in canteen-service: publishes `material-request-submitted` on submit;
+    consumes `material-request-approved`/`-dispatched`/`-rejected` from store to mirror status.
+  - verify-on-receipt records received quantities + marks VERIFIED (no MenuItem-keyed
+    stock post — store raw items have no canteen MenuItem). Flyway V2: material_requests,
+    material_request_lines.
 
 ### Key Entities
 - MenuItem → links to kitchen RecipeItem
@@ -468,6 +501,20 @@ spring.data.mongodb:
 - 90-day TTL auto-cleanup
 - Append-only audit log
 - Consumes all business events from all services
+
+### Audit integrity (Gap 17 + Gap 18, BUILT)
+- Now subscribes to `payment-completed` (account-service) + `store-production-completed`
+  (store-service) — previously escaped the log.
+- The 4 formerly-dead subscriptions now have real producers:
+  `challan-approved` (store ChallanService.approveChallan), `daily-report`
+  (canteen DailyReportService submit/approve/reject), `items-produced`
+  (kitchen ProductionService — kitchen's FIRST real Kafka, producer-only KafkaConfig),
+  `items-prepared` (canteen PreparationService).
+- `AuditLog` gains `actionType`, `entityType`, `entityId` (indexed). `AuditFieldResolver`
+  derives them from topic + payload on write (shared by consumer + backfill).
+- `GET /api/audit` adds `actionType`, `entityType`, `entityId` filters (FR-058).
+- `POST /api/audit/backfill?batchSize=` (ADMIN) — idempotent classification of
+  pre-existing records; safe to re-run; TTL self-heals the rest.
 
 ---
 
