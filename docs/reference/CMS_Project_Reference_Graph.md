@@ -235,7 +235,9 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
   (masters CRUD under /store/masters/{categories,items,suppliers,locations})
 - ✅ STORE-015/016 BOM Master + Detail   ✅ STORE-017/018 Production Order List + Create
   (Store Production under /store/production/{boms,orders} — separate from Kitchen recipes)
-- Store vertical FE now complete. Days-of-stock column + Include-Work-in-Store toggle still deferred.
+- Store vertical FE complete, incl. days-of-stock column, Stock-Out Risk KPI,
+  Include-Work-in-Store toggle (FR-064/069), ledger CSV/PDF export (FR-032),
+  and supplier negotiated pricing + PO-line price prefill (FR-020).
 
 ### Cross-role UI screens built (frontend)
 - ✅ My Profile (/profile) — view account details + edit firstName/lastName
@@ -334,12 +336,18 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
   adjustmentOut[incl. wastage], closing). The spec's finer department splits
   (Receipt=PO/Langar/CTN/Other, Transfer=CTN/LGR/Pusa) are NOT in the DTO —
   frontend renders the consolidated columns as-is.
-- Stock View days-of-stock + Include-Work-in-Store toggle still NOT built
-  (avg_daily_consumption column exists but unwired) — deferred, not in scope.
-- Create PO (STORE-007): supplier_items is a plain join with NO negotiated
-  price and NO per-supplier item GET endpoint. Per spec BR-004 the item dropdown
-  shows ALL active items (GET /api/store/items); unit price is a manual required
-  field (no auto-fill source exists). No supplier-item filtering.
+- Stock View days-of-stock + Include-Work-in-Store toggle BUILT (FR-064/069).
+  avg_daily_consumption is wired: recomputed on every OUT movement and by a
+  daily scheduled recompute-all (00:05, 7-day window). StockResponse carries
+  daysLeft; with includeWorkInStore=true it also carries lockedQuantity /
+  availableQuantity (raw committed to completed-untransferred orders) and
+  workInStoreQuantity / consolidatedQuantity (produced output not yet posted).
+  Dashboard adds stockOutRiskCount (< 7 days cover).
+- Create PO (STORE-007): supplier_items promoted to the SupplierItem association
+  entity with a negotiated unit_price (FR-020, Flyway V6). GET
+  /api/store/suppliers/{id}/items returns items + price; the PO item dropdown
+  still shows ALL active items (BR-004), but selecting an item prefills its
+  negotiated price when one exists (still manually overridable).
 - PO Detail (STORE-008): backend stores only cumulative receivedQuantity per line
   + the LATEST bill (billNumber/billDate/billAmount overwritten each GRN). There is
   NO per-receipt GRN history table, so the "GRN history section" shows current
@@ -481,6 +489,18 @@ Flyway V1: canteen_locations, canteen_transfer_routes, menu_items,
 - `challan-dispatched` → sends dispatch notification
 - `challan-received` → sends shortage alert (if shortage)
 - `otp-generated` → sends OTP email for password reset
+- `material-request-approved|dispatched|rejected` → notifies canteen (Phase 1)
+- `finished-goods-expired` → food-safety alert (Phase 2)
+- `payment-completed` → payment alert (Gap 16 / FR-063, Phase 5)
+
+### Notification read model (Gap 14/15/16, BUILT — Phase 5)
+- `NotificationController` → `/api/notifications` (ADMIN; common-security added to pom):
+  list (paginated, filter `type`/`status`/`recipient`/`from`/`to`), `GET /{id}`,
+  `GET /stats`, `POST /{id}/retry`.
+- `NotificationService` + paginated `findByFilters` Mongo query + stats aggregation.
+- Retry re-sends a FAILED log to its recipient (HTML if body is HTML) and bumps retryCount.
+- Frontend: `/notifications` list (stats cards + filters + inline retry) + `/notifications/:id`
+  detail (ADMIN menu entry).
 
 ### Config
 ```yaml
@@ -645,7 +665,7 @@ CORS_ORIGIN_2=http://localhost:5173
 1. Dashboard → Admin Dashboard
 2. Store
    ├── Store Dashboard
-   ├── Stock View (+ days-of-stock column, "Include Work-in-Store" consolidated toggle [PLANNED])
+   ├── Stock View (+ days-of-stock column, "Include Work-in-Store" consolidated toggle [BUILT])
    ├── Day Book (item-wise: Opening, Receipt [PO/Langar/CTN/Other], Return [Purchase/Other],
    │             Transfer [CTN/LGR/Pusa], Production Consumption, Production Receipt,
    │             Wastage, Closing) [UPDATED — see CMS_Doc06 STORE-014]
@@ -659,14 +679,16 @@ CORS_ORIGIN_2=http://localhost:5173
        ├── Production Order List (STORE-017)
        └── Create Production Order (STORE-018)
 3. Kitchen [BUILT — vertical complete]
-   ├── Kitchen Dashboard (placeholder; KM lands on Production → Orders)
+   ├── Kitchen Dashboard (FE placeholder; KM lands on Production → Orders.
+   │   Backend KPI endpoint GET /api/kitchen/dashboard/summary?locationId= exists)
    ├── Items          ├── Recipes
    ├── Stock (raw + semi, wastage, initialize)
    ├── Production → Orders, Batches
    ├── Transfers      ├── Ledger
    └── Kitchen Locations (admin)
 4. Canteen [BUILT — vertical complete]
-   ├── Canteen Dashboard (placeholder)
+   ├── Canteen Dashboard (FE placeholder;
+   │   backend KPI endpoint GET /api/canteen/dashboard/summary?locationId= exists)
    ├── Menu           ├── Preparation
    ├── Stock          ├── Consumption
    ├── Transfers      ├── Daily Reports

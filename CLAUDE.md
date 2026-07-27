@@ -77,7 +77,7 @@ audit-service (:8086)         — immutable event log
 | kitchen-service      | 8084 | PostgreSQL `kitchendb` | Complete    |
 | canteen-service      | 8085 | PostgreSQL `canteendb` | Complete    |
 | audit-service        | 8086 | MongoDB `auditdb`     | Complete     |
-| account-service      | 8087 | PostgreSQL `accountdb` | Not built   |
+| account-service      | 8087 | PostgreSQL `accountdb` | Complete (bills, payments, vendor ledger) |
 
 ### Config Loading Order
 
