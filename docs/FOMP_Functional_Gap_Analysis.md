@@ -1,7 +1,7 @@
-# FOMP / CMS — Functional Gap Analysis
+# FOMP / FOMP — Functional Gap Analysis
 
 **Scope:** Business functionality only. Service layer + Controller layer.
-**Baseline:** `cms-prototype` (Thymeleaf clickable prototype) + CMS_Doc01–Doc16 (SRS FR-001…FR-069, Vision Document business journeys).
+**Baseline:** `fomp-prototype` (Thymeleaf clickable prototype) + FOMP_Doc01–Doc16 (SRS FR-001…FR-069, Vision Document business journeys).
 **Target:** `fomp/backend` — user, store, kitchen, canteen, notification, audit, account services.
 **Excluded by instruction:** React code, HTML/CSS, UI quality, code quality, naming, performance, architecture.
 
@@ -49,8 +49,8 @@ Sources: prototype `CanteenController.java`, SRS §3.6 (FR-041…FR-049), Vision
 Prototype `CanteenController.java` lines 47–53 expose the full flow:
 `GET /canteen/material-requests`, `GET|POST /canteen/material-requests/create`, `GET /canteen/material-requests/{id}`, `POST /{id}/submit`, `POST /{id}/cancel`, `POST /{id}/verify`.
 Prototype templates: `canteen/material-requests/list.html`, `create.html`, `view.html`.
-CMS_Doc01 Vision Document, "Material Request → Challan" journey, Step 1: *"Canteen Manager raises material request specifying items and quantities needed — status DRAFT — canteen-service"*.
-CMS_Doc16 §Elderly UX: *"Material Request to Kitchen: reduce to 3 fields max (Item, Quantity, Urgency)"*.
+FOMP_Doc01 Vision Document, "Material Request → Challan" journey, Step 1: *"Canteen Manager raises material request specifying items and quantities needed — status DRAFT — canteen-service"*.
+FOMP_Doc16 §Elderly UX: *"Material Request to Kitchen: reduce to 3 fields max (Item, Quantity, Urgency)"*.
 
 **Implementation:**
 No Controller. No Service. No Entity. No Repository. No Flyway table. No API.
@@ -131,7 +131,7 @@ No single aggregated operational view (today's preparation, served, wasted, low 
 
 | Item | Note |
 |---|---|
-| `CanteenTransferController` (`/api/canteen/transfers`) | Present in backend. Not present in the prototype's canteen navigation. Per CMS_Doc05 §Canteen Journey, this is the substitute used for "request additional material from kitchen". It is a **transfer document, not a request document** — it has no approval-by-store step and no urgency/priority flag, both of which CMS_Doc05 flags as gaps. |
+| `CanteenTransferController` (`/api/canteen/transfers`) | Present in backend. Not present in the prototype's canteen navigation. Per FOMP_Doc05 §Canteen Journey, this is the substitute used for "request additional material from kitchen". It is a **transfer document, not a request document** — it has no approval-by-store step and no urgency/priority flag, both of which FOMP_Doc05 flags as gaps. |
 | Wastage stored under `/api/canteen/consumption/wastage` | Wastage is modelled as a sub-resource of consumption rather than a first-class register as in the prototype and Screen Inventory. Implemented differently. |
 
 ---
@@ -340,7 +340,7 @@ Sources: prototype `KitchenController.java`, SRS §3.5 (FR-033…FR-040), Screen
 # 4. ACCOUNT MODULE
 
 Sources: SRS §3.9 (FR-059…FR-063), Vision Document "Purchase-to-Payment" and "Bill Verification" journeys.
-Note: CMS_Doc06 marks ACCT as "planned"; `backend/CLAUDE.md` still lists account-service as "Not built" — it is in fact built. That documentation itself is stale.
+Note: FOMP_Doc06 marks ACCT as "planned"; `backend/CLAUDE.md` still lists account-service as "Not built" — it is in fact built. That documentation itself is stale.
 
 ## Planned Features
 
@@ -606,7 +606,7 @@ No user-scoped audit endpoint. Only the generic `GET /api/audit?actor=...` free-
 
 **The Material Request workflow does not exist in any form.**
 
-It is documented end-to-end in CMS_Doc01 as a 10-step, two-service business cycle; it is fully clicked through in the prototype on **both** the canteen side (6 routes) and the store side (6 routes); and it is referenced in CMS_Doc05 and CMS_Doc16. In the implementation there is **no entity, no table, no repository, no service and no controller** — a repo-wide search returns zero hits.
+It is documented end-to-end in FOMP_Doc01 as a 10-step, two-service business cycle; it is fully clicked through in the prototype on **both** the canteen side (6 routes) and the store side (6 routes); and it is referenced in FOMP_Doc05 and FOMP_Doc16. In the implementation there is **no entity, no table, no repository, no service and no controller** — a repo-wide search returns zero hits.
 
 The Transfer Challan implementation is complete and high quality, but it is the *fulfilment* half of the cycle only. It presumes the Store Manager already knows what the canteen needs. The *demand* half — raise, submit, approve-with-adjustment, and the resulting demand-vs-supply variance — is absent.
 
@@ -616,4 +616,4 @@ Several capabilities were built in `kitchen-service` and not carried across to `
 
 ## Documentation accuracy note
 
-`backend/CLAUDE.md` lists `account-service` as "Not built" and CMS_Doc06 marks the ACCT module as "planned". Both are stale — account-service is implemented with bills, payments and vendor ledger. This does not affect the functional gap count but should be corrected so that planning is not made against a false baseline.
+`backend/CLAUDE.md` lists `account-service` as "Not built" and FOMP_Doc06 marks the ACCT module as "planned". Both are stale — account-service is implemented with bills, payments and vendor ledger. This does not affect the functional gap count but should be corrected so that planning is not made against a false baseline.

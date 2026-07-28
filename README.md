@@ -350,3 +350,62 @@ This workspace groups two independent Git repositories:
 |------|--------|------------|
 | Backend | [fomp-backend](https://github.com/hiteshmalhotra/fomp-backend) | `backend/` |
 | Frontend | [fomp-frontend](https://github.com/hiteshmalhotra/fomp-frontend) | `frontend/` |
+
+
+## URLS
+
+All bound to 0.0.0.0, so reachable at localhost (or <your-host-IP> from another machine on the LAN — find it with ipconfig getifaddr en0).
+
+Observability URLs
+
+┌───────────────────────────┬───────────────┬───────────────────────┬─────────────────────────────────────────────────────────────────────┐
+│          Purpose          │     Tool      │          URL          │                                Notes                                │
+├───────────────────────────┼───────────────┼───────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ ELK logs                  │ Kibana        │ http://localhost:5601 │ Discover → data view fomp-logs-*, filter by service                 │
+├───────────────────────────┼───────────────┼───────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ ↳ raw ES                  │ Elasticsearch │ http://localhost:9200 │ GET /_cat/indices/fomp-logs-*?v                                     │
+├───────────────────────────┼───────────────┼───────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ Metrics                   │ Grafana       │ http://localhost:3001 │ dashboards (login admin/admin default)                              │
+├───────────────────────────┼───────────────┼───────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ ↳ raw metrics             │ Prometheus    │ http://localhost:9090 │ scrapes /actuator/prometheus per service                            │
+├───────────────────────────┼───────────────┼───────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ Distributed logs / traces │ Zipkin        │ http://localhost:9411 │ search by service or traceId; spans across gateway→service→Kafka    │
+├───────────────────────────┼───────────────┼───────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ ↳ correlate in Kibana     │ Kibana        │ http://localhost:5601 │ filter correlationId: "<id>" to see one request across all services │
+└───────────────────────────┴───────────────┴───────────────────────┴─────────────────────────────────────────────────────────────────────┘
+
+Per-service metric endpoint (behind Prometheus): http://localhost:{8081-8087}/actuator/prometheus.
+
+Kafka — consumers / producers
+
+Kafka UI → http://localhost:8090 — the tool for this.
+- Topics tab → per-topic partitions, messages, throughput.
+- Consumers tab → consumer groups, members, lag per partition (e.g. store-service-group, notification-*).
+- Producers aren't a first-class object in Kafka; you observe them via topic produce rate (Topics → a topic → Messages / metrics) and by tracing the producing service in Zipkin.
+
+Partitions
+
+Via Kafka UI (easiest): Topics → create (set partition count), or open a topic → Edit / Add partitions to increase. Note: you can only increase, never decrease.
+
+Via CLI (container is fomp-kafka, broker localhost:9092 inside it):
+
+# list topics
+docker exec fomp-kafka kafka-topics --bootstrap-server localhost:9092 --list
+
+# describe (see current partitions + replicas)
+docker exec fomp-kafka kafka-topics --bootstrap-server localhost:9092 \
+  --describe --topic <topic-name>
+
+# create with N partitions
+docker exec fomp-kafka kafka-topics --bootstrap-server localhost:9092 \
+  --create --topic <topic-name> --partitions 3 --replication-factor 1
+
+# increase partitions on an existing topic (cannot decrease)
+docker exec fomp-kafka kafka-topics --bootstrap-server localhost:9092 \
+  --alter --topic <topic-name> --partitions 6
+
+Two cautions for this project:
+- Single broker → --replication-factor 1 is the max.
+- Topics are created in code by KafkaConfig (per the service conventions). If you want a different partition count as the default, set it there (NewTopic(name, partitions, replicas)) rather than only via CLI, so it survives a down -v. Increasing partitions changes key→partition routing — fine for these event topics, but avoid if any consumer relies on strict per-key ordering.
+
+How to check the list the actual topics + current partition/lag now

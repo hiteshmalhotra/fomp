@@ -9,7 +9,7 @@ Paste the block below into Claude Code from the `fomp/` workspace root.
 ```
 Read these first, in order:
 1. CLAUDE.md (workspace root) — mode, conventions, definition of done
-2. docs/reference/CMS_Project_Reference_Graph.md — source of truth
+2. docs/reference/FOMP_Project_Reference_Graph.md — source of truth
 3. docs/FOMP_Functional_Gap_Analysis.md — 19 functional gaps, evidence-backed
 
 You are closing functional gaps in FOMP. Backend-first, then frontend for the same
@@ -34,7 +34,7 @@ feature in the same phase. Treat backend and frontend as one application.
 
 ### Phase 1 — Material Request workflow (Gap 1 + Gap 5) — HIGH
 
-The single largest gap. Documented in CMS_Doc01 as a 10-step canteen→store cycle,
+The single largest gap. Documented in FOMP_Doc01 as a 10-step canteen→store cycle,
 fully present in the prototype on both sides, entirely absent from the backend.
 
 canteen-service:
@@ -91,7 +91,7 @@ kitchen-service already implements these patterns. Port them; do not reinvent.
 ### Phase 4 — Accounts financial control (Gap 12 + Gap 13) — HIGH/MEDIUM
 
 - Implement the 3-way match in BillService. Today verifyBill is a status flip that
-  reads no PO and no GRN. Per CMS_Doc01: compare bill amount vs PO amount vs received
+  reads no PO and no GRN. Per FOMP_Doc01: compare bill amount vs PO amount vs received
   quantity, 2% tolerance, auto-verify on pass, auto-dispute with discrepancy detail on
   fail. Store-service data is needed — use the existing inter-service pattern, do not
   add a cross-service JPA relation.

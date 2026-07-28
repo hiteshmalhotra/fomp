@@ -6,7 +6,7 @@ New microservice `ai-service` (port 8088). Read-only NL chatbot.
 User asks in plain English -> service queries store-service -> LLM
 formats answer.
 
-Fits existing CMS microservices pattern (Eureka, Gateway, JWT, common-security).
+Fits existing FOMP microservices pattern (Eureka, Gateway, JWT, common-security).
 
 ---
 
@@ -37,7 +37,7 @@ Two-pass LLM call (intent parse, then answer format). Keeps LLM from hallucinati
 
 ```
 ai-service/
-├── src/main/java/com/cms/ai/
+├── src/main/java/com/fomp/ai/
 │   ├── AiServiceApplication.java
 │   ├── config/
 │   │   ├── SecurityConfig.java          (reuse common-security JAR)
@@ -62,7 +62,7 @@ ai-service/
 │                                          GET_PENDING_PO, GET_RECENT_LEDGER)
 ├── src/main/resources/
 │   └── application.yml
-├── src/test/java/com/cms/ai/...
+├── src/test/java/com/fomp/ai/...
 ├── pom.xml
 └── Dockerfile
 ```
@@ -172,7 +172,7 @@ UI: floating chat icon bottom-right -> Ant Design `Drawer` -> message list + inp
 Use this prompt verbatim in Claude Code, in repo root:
 
 ```
-Build ai-service: a new Spring Boot 3.3.6 microservice for the CMS project,
+Build ai-service: a new Spring Boot 3.3.6 microservice for the FOMP project,
 following the exact patterns of kitchen-service (package structure, JWT
 validation via common-security JAR, Eureka registration, Spring Cloud
 Config, standard ApiResponse envelope, GlobalExceptionHandler format).

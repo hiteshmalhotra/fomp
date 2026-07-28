@@ -1,4 +1,4 @@
-# CMS App — Complete Project Reference Graph
+# FOMP App — Complete Project Reference Graph
 ## Last Updated: July 2026 (Canteen vertical built — FE screens + CanteenLocationController; Store masters + Store Production UI built; Kitchen vertical complete. See Sections 4, 6, 13)
 
 ---
@@ -366,7 +366,7 @@ Flyway V4: items.avg_daily_consumption column           [column BUILT; days-of-s
   away on the detail page. VERIFIED is terminal in the manager UI (Close endpoint exists
   but is not surfaced, matching the spec's button set which ends at Verify).
 
-### API path truth (CMS_Doc06 is stale — code wins)
+### API path truth (FOMP_Doc06 is stale — code wins)
 - POs:      `/api/store/po`         (doc says /purchase-orders)
 - Challans: `/api/store/challans`   (doc says /transfer-challans)
 - Categories: `/api/store/categories` (doc says /item-categories)
@@ -621,12 +621,12 @@ logging.pattern: with correlationId
 
 ### docker-compose.yml
 ```
-cms-postgres    → PostgreSQL 16 (4 DBs: userdb, storedb, kitchendb, canteendb)
-cms-mongodb     → MongoDB 7.0 (auth: mongoadmin/mongosecret, DBs: notificationdb, auditdb)
-cms-redis       → Redis 7.2 (no password in dev)
-cms-zookeeper   → Confluent Zookeeper 7.6.0
-cms-kafka       → Confluent Kafka 7.6.0
-cms-kafka-ui    → Kafka UI (localhost:9090)
+fomp-postgres    → PostgreSQL 16 (4 DBs: userdb, storedb, kitchendb, canteendb)
+fomp-mongodb     → MongoDB 7.0 (auth: mongoadmin/mongosecret, DBs: notificationdb, auditdb)
+fomp-redis       → Redis 7.2 (no password in dev)
+fomp-zookeeper   → Confluent Zookeeper 7.6.0
+fomp-kafka       → Confluent Kafka 7.6.0
+fomp-kafka-ui    → Kafka UI (localhost:9090)
 ```
 
 ### .env Variables
@@ -668,7 +668,7 @@ CORS_ORIGIN_2=http://localhost:5173
    ├── Stock View (+ days-of-stock column, "Include Work-in-Store" consolidated toggle [BUILT])
    ├── Day Book (item-wise: Opening, Receipt [PO/Langar/CTN/Other], Return [Purchase/Other],
    │             Transfer [CTN/LGR/Pusa], Production Consumption, Production Receipt,
-   │             Wastage, Closing) [UPDATED — see CMS_Doc06 STORE-014]
+   │             Wastage, Closing) [UPDATED — see FOMP_Doc06 STORE-014]
    ├── Ledger
    ├── PO Creation
    ├── Challan → Packed (PACKING/DISPATCHED/IN_TRANSIT)
